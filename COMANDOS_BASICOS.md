@@ -14,6 +14,10 @@ docker-compose run --rm aws-cli s3api list-buckets --endpoint-url=http://floci:4
 ### Listar contenido de un bucket
 ```bash
 docker-compose run --rm aws-cli s3 ls s3://s3-demo-sds-dh-dev/ --endpoint-url=http://floci:4566
+
+Linux
+docker compose run --rm aws-cli s3 ls s3://s3-demo-sds-dh-dev/private/3d7fa846-af43-450a-90b7-09694438834a/ --endpoint-url=http://floci:4566
+docker compose run --rm aws-cli s3 ls s3://s3-demo-sds-dh-dev/share/7c038898-30fb-4256-be28-46420f3480dc/ --endpoint-url=http://floci:4566
 ```
 
 ### Listar carpetas dentro de un bucket

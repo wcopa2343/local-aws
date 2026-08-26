@@ -13,7 +13,7 @@ resource "aws_lambda_function" "generate_thumbnails_from_image" {
   handler          = "index.lambda_handler"
   runtime          = "python3.10"
   timeout          = 300
-  memory_size      = 512
+  memory_size      = 2048
   filename         = data.archive_file.placeholder.output_path
   source_code_hash = data.archive_file.placeholder.output_base64sha256
   layers           = [aws_lambda_layer_version.thumbnail.arn]
