@@ -21,7 +21,7 @@ resource "aws_sqs_queue" "html_conversion" {
 
 resource "aws_sqs_queue" "office_conversion" {
   name                       = "pdf-converter-${var.environment}-office-conversion-queue"
-  visibility_timeout_seconds = 300
+  visibility_timeout_seconds = 3600 # >= 6x timeout de ConvertMsDocToPdf (600s)
   message_retention_seconds  = 86400
   tags                       = var.common_tags
 }

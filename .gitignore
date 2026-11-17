@@ -31,3 +31,7 @@ lambdas-code-dh.zip
 lambdas-code-dh/*
 !lambdas-code-dh/.gitkeep
 readme/*
+
+# Notas y archivos temporales (no commitear)
+tmp/
+*.local.md

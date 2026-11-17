@@ -1,45 +1,32 @@
 @echo off
-setlocal
-cd ..
-set ENDPOINT=http://floci:4566
-set VERSION=0.0.0.SNAPSHOT
+rem Uso: deploy-python-lambdas.bat [dev|staging|prod]   (por defecto: dev)
+setlocal enabledelayedexpansion
+call "%~dp0common.bat" %1 || exit /b 1
 
-echo ===== Deploy Python Lambdas =====
+echo ===== Deploy Python Lambdas (%ENV%) =====
 
 echo [1/3] thumbnail-from-img...
-cd lambdas-code-dh\thumbnail-from-img
-if not exist function.zip powershell Compress-Archive -Force -Path index.py -DestinationPath function.zip
-cd ..\..
-docker-compose run --rm aws-cli lambda update-function-code ^
-  --function-name generateThumbnailsFromImage-dev ^
-  --zip-file fileb:///workspace/lambdas-code-dh/thumbnail-from-img/function.zip ^
-  --endpoint-url=%ENDPOINT% ^
-  --query FunctionArn ^
-  --output text
+call :deploy_zip thumbnail-from-img generateThumbnailsFromImage-%ENV% || exit /b 1
 
 echo [2/3] thumbnail-from-pdf...
-cd lambdas-code-dh\thumbnail-from-pdf
-if not exist function.zip powershell Compress-Archive -Force -Path index.py -DestinationPath function.zip
-cd ..\..
-docker-compose run --rm aws-cli lambda update-function-code ^
-  --function-name generateThumbnailsFromPdf-dev ^
-  --zip-file fileb:///workspace/lambdas-code-dh/thumbnail-from-pdf/function.zip ^
-  --endpoint-url=%ENDPOINT% ^
-  --query FunctionArn ^
-  --output text
+call :deploy_zip thumbnail-from-pdf generateThumbnailsFromPdf-%ENV% || exit /b 1
 
 echo [3/3] split-pdf...
-cd lambdas-code-dh\split-pdf
-if not exist function.zip powershell Compress-Archive -Force -Path index.py -DestinationPath function.zip
-cd ..\..
-docker-compose run --rm aws-cli lambda update-function-code ^
-  --function-name SET-dev-splitPdfToImages ^
-  --zip-file fileb:///workspace/lambdas-code-dh/split-pdf/function.zip ^
-  --endpoint-url=%ENDPOINT% ^
-  --query FunctionArn ^
-  --output text
+call :deploy_zip split-pdf SET-%ENV%-splitPdfToImages || exit /b 1
 
 echo.
 echo ===== Done =====
 endlocal
+exit /b 0
 
+rem %1 carpeta en lambdas-code-dh, %2 nombre de la funcion
+:deploy_zip
+if not exist "lambdas-code-dh\%~1\function.zip" (
+    powershell Compress-Archive -Force -Path "lambdas-code-dh\%~1\index.py" -DestinationPath "lambdas-code-dh\%~1\function.zip"
+)
+%AWS_CLI% lambda update-function-code ^
+  --function-name %~2 ^
+  --zip-file fileb:///workspace/lambdas-code-dh/%~1/function.zip ^
+  --query FunctionArn ^
+  --output text
+exit /b %errorlevel%

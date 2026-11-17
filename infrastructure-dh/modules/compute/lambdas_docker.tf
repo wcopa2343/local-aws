@@ -33,14 +33,15 @@ resource "aws_lambda_function" "convert_msdoc_to_pdf" {
   role          = var.lambda_execution_role_arn
   package_type  = "Image"
   image_uri     = "public.ecr.aws/lambda/python:3.10"
-  timeout       = 300
-  memory_size   = 2048
+  timeout       = 600
+  memory_size   = 10240
+
 
   environment {
     variables = {
       BUCKET_NAME                = var.s3_bucket_name
       ENVIRONMENT                = var.environment
-      CONVERSION_TIMEOUT_SECONDS = "180"
+      CONVERSION_TIMEOUT_SECONDS = "600"
       MAX_FILE_SIZE_MB           = "60"
     }
   }

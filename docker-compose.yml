@@ -1,7 +1,7 @@
 services:
 
   floci:
-    image: floci/floci:latest
+    image: floci/floci:2.5.0
     ports:
       - "4566:4566"
     environment:
@@ -20,7 +20,7 @@ services:
       retries: 10
 
   terraform:
-    image: hashicorp/terraform:1.6
+    image: hashicorp/terraform:1.17.2
     working_dir: /workspace
     volumes:
       - ./infrastructure-dh:/workspace
@@ -40,7 +40,7 @@ services:
     command: ["-c", "while true; do sleep 30; done"]
 
   aws-cli:
-    image: amazon/aws-cli:latest
+    image: amazon/aws-cli:2.40.4
     working_dir: /workspace
     volumes:
       - ./infrastructure-dh:/workspace
