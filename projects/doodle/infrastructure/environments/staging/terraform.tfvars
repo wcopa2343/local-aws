@@ -1,0 +1,6 @@
+environment      = "staging"
+env_label        = "STAGING"
+lifecycle_prefix = ""
+aws_region       = "us-east-1"
+target_env       = "aws"
+tf_endpoint      = ""

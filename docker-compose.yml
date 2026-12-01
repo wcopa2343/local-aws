@@ -9,21 +9,24 @@ services:
       - LAMBDA_EXECUTOR=docker
       - DOCKER_HOST=unix:///var/run/docker.sock
     volumes:
-      - floci-data:/data
+      - floci-data:/app/data   # Floci 2.x stores its state in /app/data
       - /var/run/docker.sock:/var/run/docker.sock
     profiles:
       - floci
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:4566/ || exit 1"]
+      # The 2.x image has no curl; use its own healthcheck script
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
 
+  # Terraform: works in projects/<PROJECT>/infrastructure (PROJECT in .env, default doodle)
   terraform:
     image: hashicorp/terraform:1.17.2
-    working_dir: /workspace
+    working_dir: /projects/${PROJECT:-doodle}/infrastructure
     volumes:
-      - ./infrastructure-dh:/workspace
+      - ./projects:/projects
       - ./.aws:/root/.aws:ro
     environment:
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-test}
@@ -39,21 +42,18 @@ services:
     entrypoint: ["/bin/sh"]
     command: ["-c", "while true; do sleep 30; done"]
 
+  # AWS CLI: sees all projects under /projects (zips in /projects/<p>/.build)
   aws-cli:
     image: amazon/aws-cli:2.40.4
-    working_dir: /workspace
+    working_dir: /projects
     volumes:
-      - ./infrastructure-dh:/workspace
-      - ./lambdas-code-dh:/workspace/lambdas-code-dh
+      - ./projects:/projects
       - ./.aws:/root/.aws:ro
     environment:
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-test}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-test}
       - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
       - AWS_ENDPOINT_URL=${TF_ENDPOINT:-http://floci:4566}
-    # entrypoint: ["/bin/sh"]
-    # tty: true
-    # stdin_open: true
 
 volumes:
   floci-data:

@@ -1,14 +1,14 @@
-# Normaliza finales de línea: en el repo siempre LF.
+# Normalize line endings: always LF in the repo.
 * text=auto eol=lf
 
-# Scripts de Windows necesitan CRLF para funcionar (labels, goto, call :sub)
+# Windows scripts need CRLF to work (labels, goto, call :sub)
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
-# Scripts bash siempre LF (con CRLF fallan en WSL/Linux)
+# Bash scripts always LF (they fail on WSL/Linux with CRLF)
 *.sh  text eol=lf
 
-# Binarios
+# Binaries
 *.zip binary
 *.png binary
 *.jpg binary

@@ -1,135 +1,172 @@
-# Floci AWS Dev Environment
+# Local AWS Dev Environment
 
-Entorno local de desarrollo AWS usando [Floci](https://floci.io/aws/), Terraform y AWS CLI orquestados con Docker Compose.
+Local AWS development environment using [Floci](https://floci.io/aws/), Terraform and AWS CLI, orchestrated with Docker Compose.
+Supports **multiple projects**: each one lives in `projects/<project>/` with its infrastructure, scripts and code.
 
-## Versiones
+Current project: **`doodle`** (thumbnail and PDF conversion Lambdas from the [`set/doodle/aws-lambda`](https://git.digitalharbor.us/set/doodle/aws-lambda) repo).
 
-| Componente | Imagen |
+## Versions
+
+| Component | Version |
 |---|---|
-| Floci (emulador AWS) | `floci/floci:2.5.0` |
+| Floci (AWS emulator) | `floci/floci:2.5.0` |
 | Terraform | `hashicorp/terraform:1.17.2` |
 | AWS CLI | `amazon/aws-cli:2.40.4` |
-| Provider AWS de Terraform | `hashicorp/aws ~> 5.0` |
+| Terraform AWS provider | `hashicorp/aws ~> 6.0` |
+| Python Lambda runtime | `python3.14` |
 
-Las versiones están fijadas en `docker-compose.yml` para que todos usen el mismo entorno. Para actualizar, cambia el tag ahí.
+Image versions are pinned in `docker-compose.yml`.
 
-## Cómo funciona
-
-Cada ambiente tiene su archivo `infrastructure-dh/environments/<env>/terraform.tfvars`. Dos variables controlan el comportamiento:
-
-| Variable | Para qué sirve | Valores |
-|---|---|---|
-| `environment` | Nombre del ambiente; se usa en los nombres de recursos (`...-dev`, `SET-staging-...`) | `dev`, `staging`, `prod` |
-| `target_env` | **Adónde apunta Terraform y los scripts de deploy** | `aws` → AWS real · cualquier otro valor (`floci`) → emulador en `tf_endpoint` |
-
-Configuración actual:
-
-| Ambiente | `target_env` | Destino |
-|---|---|---|
-| `dev` | `floci` | Floci en `http://floci:4566` |
-| `staging` | `aws` | AWS real |
-| `prod` | `aws` | AWS real |
-
-> Las credenciales se leen del `.env`. Para `staging`/`prod` pon credenciales reales de AWS en `.env` (ver `.env.example`).
-
-## Estructura
+## Structure
 
 ```
 local-aws/
-├── docker-compose.yml        ← orquesta Floci, Terraform y AWS CLI
-├── .env.example              ← copia esto a .env y llena tus valores
-├── .gitattributes            ← normaliza finales de línea (LF; .bat en CRLF)
-├── .aws/                     ← config de AWS CLI (credenciales NO van a git)
-├── infrastructure-dh/        ← código Terraform
-│   ├── environments/         ← tfvars por ambiente (dev, staging, prod)
-│   ├── modules/              ← storage, messaging, registry, compute, security
-│   └── externalResource/     ← layer ZIP y terraform-policy.json
-├── lambdas-code-dh/          ← código de las Lambdas (no versionado en este repo)
-│   ├── thumbnail-from-img/   ← Python (ZIP)
-│   ├── thumbnail-from-pdf/   ← Python (ZIP)
-│   ├── split-pdf/            ← Python (ZIP)
-│   ├── ms-to-pdf/            ← Docker (imagen)
-│   └── html-to-pdf/          ← Docker (imagen)
-├── deploy-dh/                ← scripts de deploy para Windows (.bat)
-└── deploy-dh-sh/             ← scripts de deploy para Linux / WSL (.sh)
+├── docker-compose.yml            ← shared: Floci, Terraform, AWS CLI
+├── .env.example                  ← copy to .env (setup does it for you)
+├── setup.sh / setup.bat          ← initial setup
+├── scripts/                      ← logic shared by all projects
+│   ├── linux/common.sh
+│   └── windows/common.bat
+├── docs/
+│   ├── COMANDOS_BASICOS.md       ← useful commands (S3, Lambda, ECR, SQS, logs)
+│   └── ssd/restructure/          ← restructure SDD
+└── projects/
+    └── doodle/
+        ├── project.env           ← Lambda repo + folder → function mapping
+        ├── infrastructure/       ← project Terraform
+        │   ├── environments/{dev,staging,prod}/terraform.tfvars
+        │   ├── modules/          ← storage, messaging, registry, compute, security
+        │   └── external-resources/  ← layer (python3.14) and terraform-policy.json
+        ├── lambdas/              ← aws-lambda clone (created by setup; not versioned here)
+        ├── .build/               ← zips generated on every deploy (not versioned)
+        └── scripts/
+            ├── linux/            ← deploy for Linux / WSL (.sh)
+            └── windows/          ← deploy for Windows (.bat)
 ```
 
-## Requisitos
+## Requirements
 
-- Docker con **Docker Compose v2** (`docker compose`). En Docker Desktop (Windows) y en WSL ya viene incluido.
-  Si solo tienes la v1, reemplaza `docker compose` por `docker-compose` en los comandos.
+- Docker with **Docker Compose v2** (`docker compose`).
+- `git` with access to `git.digitalharbor.us` (see [Git credentials](#git-credentials)).
+- On Linux / WSL: `zip`.
 
-## Inicio rápido (dev con Floci)
+## Quick start (dev with Floci)
 
 ```bash
-# 1. Configurar el entorno
-cp .env.example .env
+# 1. Setup: checks requirements, creates .env and clones the Lambda code
+./setup.sh                      # Windows: setup.bat
 
-# 2. Levantar contenedores
+# 2. Everything at once: starts containers + terraform apply + deploy
+./projects/doodle/scripts/linux/all.sh dev
+```
+
+> **Windows:** there is no `all.bat` yet. After `setup.bat`, follow the step-by-step commands below and use `deploy-menu.bat`.
+>
+> **First run is slow:** the full deploy builds the Docker Lambda images (`generate-pdf-from-ms`, `generate-pdf-from-html`, which include LibreOffice). To deploy only the Python Lambdas, use `deploy-python-lambdas.sh dev` (Windows: `deploy-python-lambdas.bat dev`).
+
+Or step by step:
+
+```bash
 docker compose --profile floci up -d
-
-# 3. Crear infraestructura
-docker compose exec terraform sh -c "terraform init && terraform apply -auto-approve -var-file=environments/dev/terraform.tfvars"
-
-# 4. Desplegar Lambdas
-# Windows:
-deploy-dh\deploy-menu.bat dev
-# Linux / WSL:
-./deploy-dh-sh/deploy-menu.sh dev
+docker compose exec terraform sh -c "terraform init -upgrade && terraform apply -var-file=environments/dev/terraform.tfvars"
+./projects/doodle/scripts/linux/deploy-menu.sh dev     # Windows: projects\doodle\scripts\windows\deploy-menu.bat dev
 ```
 
-En Linux / WSL, los pasos 2 a 4 se pueden hacer de una vez:
+> The `terraform` container works in `projects/${PROJECT}/infrastructure` (`PROJECT` in `.env`, default `doodle`).
+
+### Check, stop and reset
 
 ```bash
-./deploy-dh-sh/all.sh dev
+docker compose --profile floci ps                                 # container status (floci must be "healthy")
+docker compose run --rm aws-cli lambda list-functions --query "Functions[].FunctionName"
+docker compose run --rm aws-cli s3 ls
+
+docker compose --profile floci down                               # stop (Floci state is kept)
+docker compose --profile floci down -v                            # stop and DELETE Floci state
 ```
 
-## Deploy de Lambdas
+> After `down -v`, Floci starts empty but the local `terraform.tfstate` still lists the old resources. Run `terraform apply` again (or `all.sh dev`) to recreate them.
 
-Todos los scripts reciben el ambiente como parámetro: `dev` (por defecto), `staging` o `prod`.
-Se pueden ejecutar desde cualquier carpeta.
+More commands: [docs/COMANDOS_BASICOS.md](docs/COMANDOS_BASICOS.md).
 
-| Windows (`deploy-dh/`) | Linux / WSL (`deploy-dh-sh/`) | Qué hace |
+## Environments
+
+Each environment has its own `projects/doodle/infrastructure/environments/<env>/terraform.tfvars`:
+
+| Variable | dev | staging | prod | Purpose |
+|---|---|---|---|---|
+| `target_env` | `floci` | `aws` | `aws` | Where Terraform and the scripts point to (`aws` = real AWS; anything else = emulator at `tf_endpoint`) |
+| `env_label` | `LE` | `STAGING` | `PROD` | Label used in names: `SET-<env_label>-…` |
+| `lifecycle_prefix` | `""` | `""` | `"share/"` | What expires after 2 days in the bucket (`""` = everything) |
+
+For `staging`/`prod`, put real AWS credentials in `.env` (see `.env.example`).
+
+> ⚠️ **Staging/prod are not ready for a first deploy yet:** `terraform apply` fails when creating the Docker Lambdas (`SET-*-SS-MS-To-PDF`, `SET-*-SS-HTML-To-PDF`). Their `image_uri` is hardcoded to a public placeholder (`public.ecr.aws/lambda/python:3.10`), and real AWS only accepts private ECR images. Pushing the images to ECR first does not help, because Terraform still uses the placeholder. This needs a Terraform change first (see [Pending](#pending)). The rest of the resources (S3, SQS, ECR, IAM, layer, ZIP Lambdas) are not affected.
+>
+> `docker compose --profile floci up -d` also starts Floci, even though staging/prod don't use it: the `terraform` container depends on it (see [Pending](#pending)).
+
+## Resources (doodle project)
+
+| Type | Name (`{label}` = env_label) |
+|---|---|
+| S3 | `dh-set-{env}-doodle` (2-day expiration) |
+| ZIP Lambda | `SET-{label}-thumbnailsFromImage`, `SET-{label}-thumbnailsFromPdf`, `SET-{label}-splitPdfToImages`, `SET-{label}-PDF-FROM-IMAGE` |
+| Docker Lambda | `SET-{label}-SS-MS-To-PDF`, `SET-{label}-SS-HTML-To-PDF` |
+| Layer | `SET-{label}-Doodle-pillow-pymupdf` (python3.14) |
+| SQS | `SET-{label}-<function>-queue` (thumbnailsFromImage, thumbnailsFromPdf, SS-MS-To-PDF, SS-HTML-To-PDF) |
+| ECR | `set-{lowercase label}-ss/ms-to-pdf`, `…/html-to-pdf` |
+| IAM | `SET-{label}-Doodle-lambda-role` / `-policy` |
+
+Full details: [docs/ssd/restructure/resources.md](docs/ssd/restructure/resources.md).
+
+## Lambda deploy
+
+All scripts take the environment: `dev` (default), `staging` or `prod`, and can be run from any folder.
+
+| Windows (`projects/doodle/scripts/windows/`) | Linux / WSL (`projects/doodle/scripts/linux/`) | What it does |
 |---|---|---|
-| `deploy-menu.bat [env]` | `deploy-menu.sh [env]` | Menú interactivo (si no pasas el ambiente, lo pregunta) |
-| `deploy.bat [env]` | `deploy.sh [env]` | Despliega todo (Python + Docker) |
-| `deploy-python-lambdas.bat [env]` | `deploy-python-lambdas.sh [env]` | Solo Lambdas Python (thumbnail-from-img, thumbnail-from-pdf, split-pdf) |
-| `deploy-docker-lambdas.bat [env]` | `deploy-docker-lambdas.sh [env]` | Solo Lambdas Docker (ms-to-pdf, html-to-pdf) |
-| — | `all.sh [env]` | Levanta contenedores + `terraform apply` + deploy completo |
-| `common.bat` | `common.sh` | Configuración compartida (no se ejecuta directamente) |
+| `deploy-menu.bat [env]` | `deploy-menu.sh [env]` | Interactive menu |
+| `deploy.bat [env]` | `deploy.sh [env]` | Python + Docker |
+| `deploy-python-lambdas.bat [env]` | `deploy-python-lambdas.sh [env]` | ZIP Lambdas only |
+| `deploy-docker-lambdas.bat [env]` | `deploy-docker-lambdas.sh [env]` | Docker Lambdas only |
+| — | `all.sh [env]` | Containers + `terraform apply` + full deploy |
 
-Opciones del menú:
-- **1** — Desplegar TODO (Lambdas Python + Docker)
-- **2** — Solo Lambdas Python
-- **3** — Solo Lambdas Docker
-- **0** — Salir
+Which Lambdas are deployed, and under which name, is defined in **`projects/doodle/project.env`** (`ZIP_LAMBDA` / `DOCKER_LAMBDA`).
 
-### Qué hacen los scripts según el ambiente
+### How a code change gets deployed
 
-Los scripts leen `target_env` y `tf_endpoint` del `terraform.tfvars` del ambiente elegido:
+1. Edit the code in `projects/doodle/lambdas/<folder>/` (it is a regular clone: branches, commit and push to the `aws-lambda` repo).
+2. Run the deploy (`deploy-python-lambdas` or `deploy-docker-lambdas`).
+   - **ZIP:** the zip is **rebuilt on every deploy** from the folder's `.py` files.
+   - **Docker:** the image is built from the folder's code.
+3. No `terraform apply` is needed for code changes (Terraform ignores the deployed code).
 
-- **Emulador (`dev`)**: usan `--endpoint-url=<tf_endpoint>`. Las imágenes Docker se etiquetan en local
-  (`pdf-converter-dev/...:latest`) porque Floci usa el daemon Docker local.
-- **AWS real (`staging`/`prod`)**: no usan endpoint. Para las Lambdas Docker:
-  1. buscan la URL del repo ECR (`pdf-converter-<env>/document.conversion.*`),
-  2. hacen `docker login` a ECR,
-  3. hacen `docker push` de la imagen,
-  4. actualizan la Lambda con la URI de ECR.
+### Per environment
 
-Las imágenes se construyen con `--platform linux/amd64 --provenance=false` porque Lambda no acepta imágenes multi-plataforma ni con attestations.
+- **Emulator (dev):** `--endpoint-url=<tf_endpoint>`; Docker images are tagged locally (`set-le-ss/…:latest`) because Floci uses the local Docker daemon.
+- **Real AWS (staging/prod):** no endpoint. Docker Lambdas log in to ECR, push the image and are updated with the ECR URI.
 
-## Pendientes
+## Git credentials
 
-- [ ] **Cambiar de emulador** (Floci ↔ nuevo emulador de AWS): pasar `target_env`/`tf_endpoint` a Terraform con `TF_VAR_*` desde el `.env`, y que el servicio `terraform` no dependa obligatoriamente de Floci.
-- [ ] **Reestructurar Lambdas Python**: dejarán de ser un único `index.py`. Hoy los scripts solo crean `function.zip` si no existe, así que hay que borrarlo a mano para desplegar cambios.
-- [ ] **Migrar a Python 3.14**:
-  - Subir el provider AWS a `~> 6.x`: el 5.x (5.100.0) rechaza `python3.14` (verificado con `terraform validate`).
-  - Cambiar `runtime`/`compatible_runtimes` a `python3.14` en `modules/compute/lambdas_python.tf` y `layer.tf`.
-  - Reemplazar `externalResource/layer_thumbnail.zip`: el actual está compilado para Python 3.10 (`cpython-310`, Pillow 11.3.0, PyMuPDF 1.26.0).
-  - Dockerfiles de `ms-to-pdf` y `html-to-pdf` usan `ubuntu:22.04` (Python 3.10).
-  - Verificar que Floci soporte `python3.14`.
-- [ ] **Placeholder de Lambdas Docker en AWS real**: `image_uri = public.ecr.aws/lambda/python:3.10` no es válido en AWS (Lambda exige ECR privado). Primera vez: crear ECR (`terraform apply -target=module.registry`), hacer push de la imagen y luego el `apply` completo.
+`setup` clones over HTTPS. On Windows, git uses the Credential Manager. On **WSL**, if `git clone`/`git pull` ask for a username, you can reuse the Windows credentials:
 
-## Documentación
+```bash
+git config --global credential.helper "/mnt/c/Program\ Files/Git/mingw64/bin/git-credential-manager.exe"
+```
 
-- [COMANDOS_BASICOS.md](COMANDOS_BASICOS.md) — comandos útiles para S3, Lambda, ECR, SQS y logs
+## New project
+
+1. Create `projects/<new>/` with `project.env`, `infrastructure/` and `scripts/` (follow the shape of `doodle`).
+2. Run `./setup.sh <new>` and set `PROJECT=<new>` in `.env` for the Terraform container.
+
+## Pending
+
+- [ ] **`all.sh` modes**: `all.sh code` (code only) and `all.sh infra` (infra + deploy); `all.bat` for Windows. See [tasks.md](docs/ssd/restructure/tasks.md).
+- [ ] **Switch emulator** (Floci ↔ new AWS emulator): pass `target_env`/`tf_endpoint` via `TF_VAR_*` and make `terraform` not depend on Floci.
+- [ ] **Docker Lambda placeholder on real AWS**: `image_uri = public.ecr.aws/lambda/python:3.10` (hardcoded in `modules/compute/lambdas_docker.tf`) is not valid on AWS (Lambda requires a private ECR). Proposed fix: when `target_env = "aws"`, use `<ecr repo url>:latest` instead, and on the first deploy run `terraform apply -target=module.registry`, push the images, then run the full `apply`.
+- [ ] **Docker Lambda images** (`generate-pdf-from-ms`, `generate-pdf-from-html`) are still on `ubuntu:22.04` (Python 3.10); this is changed in the `aws-lambda` repo.
+
+## Documentation
+
+- [docs/COMANDOS_BASICOS.md](docs/COMANDOS_BASICOS.md) — useful commands for S3, Lambda, ECR, SQS and logs
+- [docs/ssd/restructure/](docs/ssd/restructure/README.md) — restructure SDD (requirements, design, decisions, tasks)
